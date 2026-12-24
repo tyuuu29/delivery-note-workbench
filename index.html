@@ -922,6 +922,7 @@ tr.p3total-row td{background:#fafcff !important;border-top:2px solid #0f7a45 !im
     </h3>
     <div class="toolbar" style="margin:8px 0 6px 0">
       <span id="descBox">
+        <label class="lab" style="white-space:nowrap;margin-right:6px;cursor:pointer" title="中文品名默认只显示「配件/品名」；勾选后在前面加上「配件」归组名，即「配件 + 配件/品名」"><input type="checkbox" id="descProd" style="vertical-align:-1px"> 含配件</label>
         <span class="lab">描述内容</span>
         <select id="descMode" class="t" style="width:172px" title="同一份模版，按客户要求切换描述里放中文还是英文">
           <option value="cn">只要中文（配件品名）</option>
@@ -978,6 +979,7 @@ tr.p3total-row td{background:#fafcff !important;border-top:2px solid #0f7a45 !im
     </label>
     <button class="btn solid sm" id="palAdd">➕ 新建托</button>
     <button class="btn sm" id="palClear">🗑️ 清空</button>
+    <label class="lab" style="white-space:nowrap;cursor:pointer" title="勾选后在导出托盘装箱单的品名下方附上「配件/品名」列的中文名；取消则只导英文品名"><input type="checkbox" id="palExpCn" style="vertical-align:-1px"> 品名含中文</label>
     <button class="btn gold sm" id="palExport">📥 导出托盘装箱单</button>
   </div>
   <div class="metrics" id="palMetrics"></div>
@@ -1015,9 +1017,10 @@ tr.p3total-row td{background:#fafcff !important;border-top:2px solid #0f7a45 !im
         <textarea id="p5Cust" class="t" rows="2" placeholder="DREAM TRADING CO., LTD.&#10;123 Some Street, Seoul, Korea&#10;Email: dream@example.com"
           style="height:62px;resize:vertical;line-height:1.45;padding:6px 8px;font:inherit"></textarea>
       </label>
-      <label class="p5f">唛头 MARKS<span class="split">发票 / 箱单 / 补料</span>
-        <input id="p5Marks" class="t" placeholder="留空默认 Item No." autocomplete="off"
-          title="写进：发票 MARKS AND NUMBERS 大格（A18）、箱单 MARKS AND NUMBERS（A14）、补料 A30（自动转大写）。留空时默认 Item No.">
+      <label class="p5f">唛头 MARKS
+        <textarea id="p5Marks" class="t" rows="2" placeholder="留空默认 Item No.&#10;可换行写多行唛头"
+          style="height:62px;resize:vertical;line-height:1.45;padding:6px 8px;font:inherit"
+          title="写进：发票 MARKS AND NUMBERS 大格（A18）、箱单 MARKS AND NUMBERS（A14）、补料 A30（自动转大写）；支持换行写多行。留空时默认 Item No."></textarea>
       </label>
     </div>
   </div>
@@ -1128,6 +1131,8 @@ tr.p3total-row td{background:#fafcff !important;border-top:2px solid #0f7a45 !im
       <span id="p6Mode" class="p6ctl"></span>
       <span class="p6tool-lab">托盘上放纸箱：</span>
       <span id="p6Opt" class="p6ctl"></span>
+      <span class="p6tool-lab">托盘叠托：</span>
+      <span id="p6PalStackOpt" class="p6ctl"></span>
       <button class="btn solid" id="p6Calc">📦 计算装箱</button>
       <button class="btn" id="p6QuickOpen" style="border-color:#0f7a45;color:#0f7a45;background:#f1fbf5">⚡ 快速试算</button>
     </div>
@@ -1708,6 +1713,7 @@ const S = {
   p3Sel: [],       // 第三部分选中的合同（多选，空=全部）
   p3Search: '',    // 第三部分关键字
   p3Cust: {},      // 第三部分各合同的客户名称（写进装箱单模板 CONSIGNEE 栏）
+  descProd: false, // 中文描述是否带「配件」归组名：默认只显示「配件/品名」，勾选后显示「配件 + 配件/品名」
   palCust: {},     // 第四部分各合同的客户名称（写进托盘装箱单模板 CONSIGNEE 栏）
   pal: null,       // 第四部分打托状态：{contract, baseSize, baseH, tare, perCtn, pallets:[{id,size,h,tare,items:[{key,ctns}]}]}
   rawLog: [],      // 模型原始返回（诊断用：争议时看模型到底输出了什么，最多存30条）
@@ -6618,6 +6624,7 @@ function dataPayload() {
     p3Sel: (typeof S.p3Sel !== 'undefined' ? S.p3Sel : []),
     p3Search: (typeof S.p3Search !== 'undefined' ? S.p3Search : ''),
     p3Cust: (S.p3Cust && typeof S.p3Cust === 'object') ? S.p3Cust : {},
+    descProd: !!S.descProd,
     palCust: (S.palCust && typeof S.palCust === 'object') ? S.palCust : {},
     pal: (typeof S.pal !== 'undefined' ? S.pal : null),
     rawLog: (Array.isArray(S.rawLog) ? S.rawLog.slice(0, 30) : []),
@@ -6690,6 +6697,7 @@ function applyPayload(p) {
   if (Array.isArray(p.p3Sel)) S.p3Sel = p.p3Sel;
   if (typeof p.p3Search === 'string') S.p3Search = p.p3Search;
   if (p.p3Cust && typeof p.p3Cust === 'object') S.p3Cust = p.p3Cust;
+  S.descProd = !!p.descProd;
   if (p.palCust && typeof p.palCust === 'object') S.palCust = p.palCust;
   if (typeof p.lastCt === 'string') LAST_CT = p.lastCt;
   if (typeof p.lastPr === 'string') LAST_PR = p.lastPr;
@@ -7346,29 +7354,30 @@ function enDateToday() {
     'August', 'September', 'October', 'November', 'December'];
   return MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
 }
+/* 中文品名统一口径（2026-12-24 用户约定）：
+   默认只显示「配件/品名」（product_name，缺则退规格/货号）；
+   勾选工具条「含配件」后才在前面拼「配件」归组名（配件 + 配件/品名，前缀重复不叠显）。 */
+function descWithProd() {
+  const box = $('#descProd');
+  return !!(box && box.checked);
+}
+function cnDescOf(r, withProd) {
+  const ID = idOf(r);
+  const prodName = has(r.prod) ? String(r.prod).trim() : '';
+  const pName = String(ID.product_name || '').trim();
+  const spec = String(ID.spec || '').trim();
+  const itemNo = String(ID.item_no || '').trim();
+  const accName = pName || spec || itemNo || '';
+  if (!withProd) return accName || prodName || '配件';
+  if (prodName && accName) {
+    return (accName.startsWith(prodName) || accName === prodName) ? accName : (prodName + ' ' + accName);
+  }
+  return prodName || accName || '配件';
+}
 function formatDesc(r) {
   const mode = ($('#descMode') && $('#descMode').value) || 'cn';
   const sepMode = ($('#descSep') && $('#descSep').value) || 'nl';
-  const ID = idOf(r);
-
-  // 中文描述：配件归组 + 配件/品名 组合（哪个没填就只显示填了的，都空显示「配件」）
-  let prodName = has(r.prod) ? String(r.prod).trim() : '';
-  let pName = String(ID.product_name || '').trim();
-  let spec = String(ID.spec || '').trim();
-  let itemNo = String(ID.item_no || '').trim();
-
-  let accName = pName || spec || itemNo || '';
-  let cnDesc = '';
-
-  if (prodName && accName) {
-    if (accName.startsWith(prodName) || accName === prodName) {
-      cnDesc = accName;
-    } else {
-      cnDesc = prodName + ' ' + accName;
-    }
-  } else {
-    cnDesc = prodName || accName || '配件';
-  }
+  const cnDesc = cnDescOf(r, descWithProd());
 
   // 英文描述：只取「英文品名」name_en 的内容；没填就空白（不回退中文）——2026-11-23 用户口径
   let enDesc = has(r.name_en) ? String(r.name_en).trim() : '';
@@ -7447,13 +7456,7 @@ function tplPlanGroups(rows) {
       tailTagCn = '（并入主箱）';
     }
 
-    const ID = idOf(r);
-    let prodName = has(r.prod) ? String(r.prod).trim() : '';
-    let pName = String(ID.product_name || '').trim();
-    let spec = String(ID.spec || '').trim();
-    let itemNo = String(ID.item_no || '').trim();
-    let accName = pName || spec || itemNo || '';
-    let pureCnDesc = (prodName && accName && !accName.startsWith(prodName)) ? (prodName + ' ' + accName) : (prodName || accName || '配件');
+    let pureCnDesc = cnDescOf(r, descWithProd());
     let cnDescWithTag = pureCnDesc + tailTagCn;
 
     let enDesc = has(r.name_en) ? String(r.name_en).trim() : '';
@@ -7906,16 +7909,37 @@ if (tplExportBtn) tplExportBtn.onclick = exportPackingListXlsx;
    ===================================================================== */
 const PALLET_TPL_B64 = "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";
 
+/* 第四部分统一品名：优先英文品名 + 配件/品名；缺一个就显示另一个，再退回货号/键名 */
+function palPName(r) {
+  const en = String(r.name_en || '').trim();
+  const cn = String(r.product_name || '').trim();
+  if (en && cn) return en === cn ? en : en + ' ' + cn;
+  return en || cn || String(r.item_no || '').trim() || String(r.key || '').trim() || '未命名品项';
+}
+/* 品名 / 中文品名分开取（2026-12-23）：界面不再把英文品名和中文品名拼成一行，
+   en=品名（优先英文品名，缺了退回中文/货号/键名），cn=中文品名（与 en 相同则不重复显示） */
+function palNames(r) {
+  const en = String(r.name_en || '').trim();
+  const cn = String(r.product_name || '').trim();
+  const fb = String(r.item_no || '').trim() || String(r.key || '').trim() || '未命名品项';
+  if (en) return { en: en, cn: (cn && cn !== en) ? cn : '' };
+  if (cn) return { en: cn, cn: '' };
+  return { en: fb, cn: '' };
+}
 function palState() {
   if (!S.pal) S.pal = { contract: '', baseSize: '110*110', baseH: 15, tare: 15, perCtn: 12, pallets: [] };
   /* 迁移：旧版全局默认(120*100/25)统一改为 110*110/15。工具栏输入框已删，这两个值只作
      「托自身未填尺寸/皮重」时的兜底，托上单独填过的值不受影响。 */
   if (S.pal.baseSize === '120*100') S.pal.baseSize = '110*110';
+  /* 底尺寸缺失/非法时兜底成标准 110*110：否则托的 size 变空串，第六部分会因“没底尺寸”把整托跳过 */
+  if (!palBaseSize(S.pal)) S.pal.baseSize = '110*110';
   if (num(S.pal.tare) === 25) S.pal.tare = 15;
   if (!Array.isArray(S.pal.pallets)) S.pal.pallets = [];
   /* 合同多选（2026-11-13）：ctSel 是第四部分的筛选口径；旧数据只有 contract 单选，迁移成数组。
      contract 保留为 ctSel[0]，兼容旧迁移逻辑。 */
   if (!Array.isArray(S.pal.ctSel) || !S.pal.ctSel.length) S.pal.ctSel = S.pal.contract ? [S.pal.contract] : [];
+  /* 导出托盘装箱单是否附中文品名（取「配件/品名」列）：默认开启，可勾选关闭回英文-only */
+  if (typeof S.pal.expCn !== 'boolean') S.pal.expCn = true;
   return S.pal;
 }
 /* 当前多选的合同列表（至少 1 个，由 chips 交互保证） */
@@ -7959,40 +7983,43 @@ function palMigrateCt() {
 function palCtPallets() {
   const st = palState();
   const sel = palCurCts();
+  /* 合同比较统一走 p6CtKey（去隐藏字符/多余空白），与第六部分读托的口径完全一致 */
+  const selKeys = sel.map(p6CtKey);
   return st.pallets.filter(p => {
-    if (sel.indexOf(p.ct) >= 0) return true;
+    if (selKeys.indexOf(p6CtKey(p.ct)) >= 0) return true;
     if (p.ct === '*') {
       const items = (p.items || []).filter(it => num(it.ctns) > 0);
       /* 空托（刚建还没放品项）：无法用「托里装的货属于哪个合同」判断，
          改用建托时记录的来源合同 cts；旧数据没有 cts 则一律显示。
          不加这条会让多选状态下新建的共享托建完立刻被过滤掉、点了像没反应（2026-11-13） */
-      if (!items.length) return !p.cts || !p.cts.length || p.cts.some(c => sel.indexOf(c) >= 0);
+      if (!items.length) return !p.cts || !p.cts.length || p.cts.some(c => selKeys.indexOf(p6CtKey(c)) >= 0);
       return items.some(it => {
         const r = S.p2.find(x => x.key === it.key);
-        return r && sel.indexOf(r.contract) >= 0;
+        return r && selKeys.indexOf(p6CtKey(r.contract)) >= 0;
       });
     }
     return false;
   });
 }
-/* 托的显示编号（第四部分、第六部分共用这一张号表，2026-12-10）：
+/* 第六部分托盘编号表（2026-12-10；2026-12-23 起只给第六部分用，第四部分改按当前视图顺序连续编号）：
    ① 先数「第六部分勾选的合同范围内的托」，按托列表原顺序从 1 数到 n（不跳号）
       —— 第六部分只装这些托，所以它看到的号一定是 1、2、3… 连续的；
-   ② 其余托（别的合同，第六部分没勾）接着 n+1、n+2… 往后排，
-      第四部分照样有号、且不会和前面的号撞车。
-   两边都读这一张表，同一个托在第四部分的「第 N 托」和第六部分的「托盘 #N」永远一致。 */
+   ② 其余托（别的合同，第六部分没勾）接着 n+1、n+2… 往后排。
+   第四部分按「当前勾选合同下显示的托」从 1 连续编号（renderP4 内按 ctPals 次序建表），
+   不再借用本表——否则第六部分勾了别的合同时，第四部分会跳出 第19~22托 这种怪号。
+   两边勾选的合同一致时，同一托在两处的号仍然一致。 */
 function palNoMap() {
   const st = palState();
   let sel = [];
   try { sel = p6EnsureCts() || []; } catch (e) { sel = []; }
-  const set = new Set(sel);
+  const set = new Set(sel.map(p6CtKey));
   const inScope = p => {
     if (p.ct === '*') return (p.items || []).some(it => {
       if (!(num(it.ctns) > 0)) return false;
       const r = S.p2.find(x => x.key === it.key);
-      return r && set.has(p6CtName(r.contract));
+      return (r && set.has(p6CtKey(r.contract))) || (p.cts || []).some(c => set.has(p6CtKey(c)));
     });
-    return set.has(p6CtName(p.ct));
+    return set.has(p6CtKey(p.ct));
   };
   const map = new Map();
   let n = 0;
@@ -8161,6 +8188,12 @@ function palPlan() {
   palMigrateCt();
   const ctPals = palCtPallets();   /* 只导出当前合同的托（按合同隔离） */
   const nm = r => (r.name_en || translateAccToEn(r.product_name, r.spec) || r.product_name || r.item_no || '').trim();
+  /* 导出时附中文品名（对应第二部分「配件/品名」列），单独换一行；与英文品名相同或关闭开关则不附 */
+  const cnOf = r => {
+    if (!st.expCn || !r) return '';
+    const cn = String(r.product_name || '').trim();
+    return (cn && cn !== nm(r)) ? '\n' + cn : '';
+  };
   const out = [];
   const looseRows = [];
   /* 1. 打托品项：按托配置分组（保持托的创建顺序）；组内逐托实算累加，
@@ -8187,7 +8220,7 @@ function palPlan() {
     const desc = g.items.map(it => {
       const r = S.p2.find(x => x.key === it.key);
       const name = r ? nm(r) : it.key;
-      return g.items.length >= 2 ? name + ' (' + num(it.ctns) + ')' : name;
+      return (g.items.length >= 2 ? name + ' (' + num(it.ctns) + ')' : name) + (r ? cnOf(r) : '');
     }).join('\n');
     out.push({
       item: g.items.length === 1 ? ((S.p2.find(x => x.key === g.items[0].key) || {}).item_no || '') : '',
@@ -8219,7 +8252,7 @@ function palPlan() {
     const jwOk = (looseFull <= 0 || nwF != null) && (looseTail <= 0 || nwT != null);
     looseRows.push({
       item: r.item_no || '',
-      desc: nm(r) + '（散装/未打托）',
+      desc: nm(r) + '（散装/未打托）' + cnOf(r),
       F: '',
       G: '',
       H: loose + ' CTNS',                        /* 散装件数带单位文本（2026-11-05 用户要求）；合计按 num() 解析不受影响 */
@@ -8242,7 +8275,9 @@ function renderP4() {
   palMigrateCt();
   /* 合同多选下拉面板：按钮显示已选数，点开勾选；剔除已失效合同号，全空时默认选第一个 */
   const cts = contractGroups().map(g => g.name);
-  st.ctSel = st.ctSel.filter(c => cts.indexOf(c) >= 0);
+  /* 按归一化键对齐到真实合同名：旧状态里带空白/不可见字符的合同名不会被误剔除 */
+  const ctsKey = new Map(cts.map(c => [p6CtKey(c), c]));
+  st.ctSel = st.ctSel.map(c => ctsKey.get(p6CtKey(c))).filter((c, i, a) => c && a.indexOf(c) === i);
   if (!st.ctSel.length && cts.length) st.ctSel = [cts[0]];
   st.contract = st.ctSel[0] || '';
   const palCtOpen = window._palCtOpen = !!window._palCtOpen;
@@ -8256,7 +8291,8 @@ function renderP4() {
 
   const rows = palRows();
   const ctPals = palCtPallets();
-  const p4No = palNoMap();            /* 托号：与第六部分共用同一张号表，两边看到的号一致 */
+  const p4No = new Map();             /* 托号：按当前勾选合同下显示顺序 1..n 连续编号（不跟第六部分跳号） */
+  ctPals.forEach((p, i) => p4No.set(p.id, i + 1));
   const alloc = palAlloc();
   const totalCtn = rows.reduce((s, r) => s + num(r.ctns), 0);
   const usedCtn = rows.reduce((s, r) => s + (num(r.ctns) - palRemaining(r, alloc)), 0);
@@ -8289,15 +8325,11 @@ function renderP4() {
     }
   }
 
-  /* 品项池品名（2026-11-23 用户口径）：英文品名 + 配件/品名 两字段组合显示；
-     两个字段都填了才显示（有一个没填就整体空白），两字段相同则只显示一次。
-     第四部分各处（品项池/托卡片/下拉/托摘要）统一用这个名字 */
-  const pname = r => {
-    const en = String(r.name_en || '').trim();
-    const cn = String(r.product_name || '').trim();
-    if (!en || !cn) return '';
-    return en === cn ? en : en + ' ' + cn;
-  };
+  const expCnBox = $('#palExpCn');
+  if (expCnBox && document.activeElement !== expCnBox) expCnBox.checked = st.expCn !== false;
+
+  /* 第四部分各处按「品名 / 中文品名」分开显示（palNames）：
+     英文品名=品名、product_name=中文品名，缺一个不显示空行；都没有退回货号/键名。 */
   const ctTagOf = r => (r && r.contract && st.ctSel.length > 1 ? ' <span class="ctTag">' + esc(r.contract) + '</span>' : '');
 
   let h = '<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">';
@@ -8307,9 +8339,14 @@ function renderP4() {
   h += '<div style="font-weight:700;color:#183247;margin-bottom:8px">📦 品项池（' + esc(st.ctSel.join('、') || '未选合同') + '）</div>';
   if (!rows.length) h += '<div style="color:#7b8ea3;font-size:12.5px">所选合同下没有品项 —— 先到第三部分把合同号填好。</div>';
   rows.forEach(r => {
-    const rem = palRemaining(r, alloc);
-    h += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px dashed #e3edf5;font-size:12.5px' + (rem === 0 ? ';opacity:.55' : '') + '">'
-      + '<span style="flex:1">' + esc(pname(r)) + ctTagOf(r) + ' <span style="color:#7b8ea3">· 共' + num(r.ctns) + '箱</span></span>'
+    const rem = palRemaining(r, alloc), total = num(r.ctns);
+    const nm = palNames(r);
+    h += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px dashed #e3edf5;font-size:12.5px' + (total > 0 && rem === 0 ? ';opacity:.55' : '') + '">'
+      + '<span style="flex:1;min-width:0">'
+      +   '<span style="display:block;color:#183247;font-weight:600;line-height:1.4;word-break:break-word">' + esc(nm.en) + ctTagOf(r) + '</span>'
+      +   '<span style="display:block;color:#7b8ea3;font-size:11.5px;line-height:1.4">'
+      +     (nm.cn ? esc(nm.cn) + ' · ' : '') + '共 ' + num(r.ctns) + ' 箱</span>'
+      + '</span>'
       + (rem > 0
         ? '<span style="color:#c1251a;font-weight:700">余 ' + rem + '</span>'
           + '<span style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#57728a">'
@@ -8320,7 +8357,9 @@ function renderP4() {
           + '<span data-qpal-hint="' + esc(r.key) + '" style="color:#c1251a;font-size:12px;font-weight:700;display:none"></span>'
           + '<button class="btn solid sm" data-act="qpal" data-key="' + esc(r.key) + '" title="按 托数×每托箱数 一次生成多个托">快捷打托</button>'
           + '<button class="btn sm" data-act="newwith" data-key="' + esc(r.key) + '">全部入新托</button>'
-        : '<span style="color:#0f7a45">✅ 已分完</span>')
+        : (total > 0
+            ? '<span style="color:#0f7a45" title="该品项的箱数已全部分到托里">✅ 已分完</span>'
+            : '<span style="color:#7b8ea3" title="第三部分该品项箱数为 0，不参与打托">— 无箱数</span>'))
       + '</span></div>';
   });
   h += '</div>';
@@ -8338,41 +8377,68 @@ function renderP4() {
   const card = (p, idx) => {
     const pc = palPalletCalc(p);
     const isShared = p.ct === '*';
-    const isMixed = (p.items || []).filter(it => num(it.ctns) > 0).length >= 2;
+    const itsP = (p.items || []).filter(it => num(it.ctns) > 0);
+    const isMixed = itsP.length >= 2;
+    const multiItem = (p.items || []).filter(it => it.key).length >= 2 || isMixed;
     const ctCol = palCtColor(p.ct);
+    const noTxt = p4No.get(p.id) || (idx + 1);
+    /* 卡片顶部品名（与上方多托汇总卡一致）：单品托显示品名/中文品名，混托显示各品名 */
+    const firstR = itsP.length === 1 ? S.p2.find(x => x.key === itsP[0].key) : null;
+    const singleNm = firstR ? palNames(firstR) : null;
+    const mixedTitle = itsP.length >= 2 ? itsP.map(it => { const r = S.p2.find(x => x.key === it.key); return r ? palPName(r) : it.key; }).join(' ＋ ') : '';
     /* 颜色区分（2026-11-19）：共享托=橙框，混托=紫框，纯合同托=左侧4px合同色条 */
-    h += '<div class="' + (isShared ? 'palShared' : (isMixed ? 'palMixed' : '')) + '" style="border:1px solid #d7e3ee;border-radius:8px;background:#fff;padding:10px;'
+    h += '<div class="' + (isShared ? 'palShared' : (isMixed ? 'palMixed' : '')) + '" style="border:1px solid #d7e3ee;border-radius:8px;background:#fff;padding:10px 12px;'
       + (!isShared && !isMixed && p.ct ? 'border-left:4px solid ' + ctCol + ';' : '')
       + '">'
-      + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
-      + '<b style="color:#183247">🗄 第 ' + (p4No.get(p.id) || (idx + 1)) + ' 托</b>'
-      + (isShared ? '<span style="background:#e8a13d;color:#fff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:700">🔗 跨合同共享</span>' : '')
-      + (isMixed ? '<span class="palBadgeMixed">🔀 混托</span>' : '')
-      + (!isShared && p.ct && st.ctSel.length > 1 ? '<span style="background:' + ctCol + ';color:#fff;border-radius:10px;padding:1px 10px;font-size:11px;font-weight:700">' + esc(p.ct) + '</span>' : '')
-      + '<label style="font-size:12px;color:#57728a">底尺寸cm <input class="t" style="width:88px" data-chg="psize" data-pid="' + esc(p.id) + '" value="' + esc(p.size || (st.baseSize || '110*110')) + '"></label>'
-      + '<label style="font-size:12px;color:#57728a">总高cm <input class="t" style="width:60px" data-chg="ph" data-pid="' + esc(p.id) + '" value="' + esc((has(p.h) && num(p.h) > num(st.baseH || 0)) ? p.h : pc.h) + '"></label>'
+      /* 第一行：品名（左：品名 / 中文品名 分两行）＋ 操作按钮（右），与上方汇总卡对齐 */
+      + '<div style="display:flex;align-items:flex-start;gap:10px">'
+      +   '<div style="flex:1;min-width:0">'
+      +     '<div style="color:#183247;font-size:13.5px;font-weight:700;line-height:1.4;word-break:break-word">' + esc(singleNm ? singleNm.en : (mixedTitle || '（空托）')) + '</div>'
+      +     (singleNm && singleNm.cn ? '<div style="color:#57728a;font-size:12px;line-height:1.4;margin-top:1px">' + esc(singleNm.cn) + '</div>' : '')
+      +   '</div>'
+      +   '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'
+      +     (isMixed ? '<button class="btn sm" data-act="splitmix" data-pid="' + esc(p.id) + '" title="把混托按品项拆成多个单品托">🔀 拆分混托</button>' : '')
+      +     '<button class="btn sm" data-act="delpallet" data-pid="' + esc(p.id) + '">🗑️ 删托</button>'
+      +   '</div>'
+      + '</div>'
+      /* 第二行：托号徽章 + 标签 */
+      + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">'
+      +   '<span style="background:#d9e8f5;color:#1d4e79;border-radius:10px;padding:2px 12px;font-size:12.5px;font-weight:800">🗄 第 ' + noTxt + ' 托</span>'
+      +   (isShared ? '<span style="background:#e8a13d;color:#fff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:700">🔗 跨合同共享</span>' : '')
+      +   (isMixed ? '<span class="palBadgeMixed">🔀 混托</span>' : '')
+      +   (!isShared && p.ct && st.ctSel.length > 1 ? '<span style="background:' + ctCol + ';color:#fff;border-radius:10px;padding:1px 10px;font-size:11px;font-weight:700">' + esc(p.ct) + '</span>' : '')
+      + '</div>'
+      /* 第三行：托的底尺寸 / 总高 / 皮重 */
+      + '<div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px dashed #e3edf5;padding-bottom:8px;font-size:12px;color:#57728a">'
+      + '<label>底尺寸cm <input class="t" style="width:88px" data-chg="psize" data-pid="' + esc(p.id) + '" value="' + esc(p.size || (st.baseSize || '110*110')) + '"></label>'
+      + '<label>总高cm <input class="t" style="width:60px" data-chg="ph" data-pid="' + esc(p.id) + '" value="' + esc((has(p.h) && num(p.h) > num(st.baseH || 0)) ? p.h : pc.h) + '"></label>'
       + (pc.h > 0 ? '<span style="font-size:11px;color:#7b8ea3">＝托盘' + (Math.round(num(st.baseH) * 10) / 10) + '＋堆高' + (Math.round((pc.h - num(st.baseH)) * 10) / 10) + '＝' + (Math.round(pc.h * 10) / 10) + 'cm</span>' : '')
-      + '<label style="font-size:12px;color:#57728a">皮重KG <input class="t" style="width:60px" data-chg="ptare" data-pid="' + esc(p.id) + '" value="' + esc(has(p.tare) && num(p.tare) > 0 ? p.tare : (num(st.tare) > 0 ? st.tare : '15')) + '"></label>'
-      + '<span style="flex:1"></span>'
-      + (((p.items || []).filter(it => num(it.ctns) > 0).length >= 2) ? '<button class="btn sm" data-act="splitmix" data-pid="' + esc(p.id) + '" title="把混托按品项拆成多个单品托">🔀 拆分混托</button>' : '')
-      + '<button class="btn sm" data-act="delpallet" data-pid="' + esc(p.id) + '">🗑️ 删托</button>'
+      + '<label>皮重KG <input class="t" style="width:60px" data-chg="ptare" data-pid="' + esc(p.id) + '" value="' + esc(has(p.tare) && num(p.tare) > 0 ? p.tare : (num(st.tare) > 0 ? st.tare : '15')) + '"></label>'
       + '</div>';
     (p.items || []).forEach(it => {
       const r = S.p2.find(x => x.key === it.key);
       if (!r) return;
       const showCt = isShared || st.ctSel.length > 1;   /* 共享托或多选时，品项前挂合同号徽标（按合同配色） */
-      h += '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12.5px;border-top:1px dashed #eef4f9">'
-        + '<span style="flex:1">' + esc(pname(r)) + (showCt && r.contract ? ' <span class="ctTag" style="background:' + palCtColor(r.contract) + ';color:#fff">' + esc(r.contract) + '</span>' : '') + '</span>'
+      const nm = palNames(r);
+      h += '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px;border-top:1px dashed #eef4f9">'
+        /* 无论单品托还是混托，这一行都显示品名/中文品名，避免只剩「箱数」造成大片空白 */
+        + '<span style="flex:1;min-width:0">'
+        +   '<span style="display:block;font-weight:600;color:#183247;line-height:1.4;word-break:break-word">' + esc(nm.en)
+        +     (showCt && r.contract ? ' <span class="ctTag" style="background:' + palCtColor(r.contract) + ';color:#fff">' + esc(r.contract) + '</span>' : '') + '</span>'
+        +   (nm.cn ? '<span style="display:block;color:#7b8ea3;font-size:11.5px;line-height:1.35">' + esc(nm.cn) + '</span>' : '')
+        + '</span>'
+        + '<span style="color:#7b8ea3;white-space:nowrap">箱数</span>'
         + '<input class="t" style="width:72px;text-align:right" type="number" min="1" data-chg="ctns" data-pid="' + esc(p.id) + '" data-key="' + esc(it.key) + '" value="' + num(it.ctns) + '"> 箱'
         + '<button class="btn sm" data-act="delitem" data-pid="' + esc(p.id) + '" data-key="' + esc(it.key) + '">✕</button>'
         + '</div>';
     });
-    /* 加品项行 */
-    const cand = rows.filter(r => palRemaining(r, alloc) > 0 || (p.items || []).some(it => it.key === r.key));
+    /* 加品项行：只列「还有剩余箱数可加」的品项；已经分完（余 0 箱）的不进下拉，
+       若没有任何可加品项就整行不显示，避免出现只能看到「余0箱」却无法加入的误导。 */
+    const cand = rows.filter(r => palRemaining(r, alloc) > 0);
     if (cand.length) {
       h += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0 0;font-size:12.5px;border-top:1px solid #eef4f9">'
         + '<select class="t" style="flex:1" data-addsel="' + esc(p.id) + '">'
-        + cand.map(r => '<option value="' + esc(r.key) + '">' + esc(pname(r)) + (st.ctSel.length > 1 && r.contract ? '·' + r.contract : '') + '（余' + palRemaining(r, alloc) + '箱）</option>').join('')
+        + cand.map(r => { const n = palNames(r); return '<option value="' + esc(r.key) + '">' + esc(n.en) + (n.cn ? ' / ' + esc(n.cn) : '') + (st.ctSel.length > 1 && r.contract ? ' · ' + r.contract : '') + '（余' + palRemaining(r, alloc) + '箱）</option>'; }).join('')
         + '</select>'
         + '<input class="t" style="width:72px;text-align:right" type="number" min="1" data-addctns="' + esc(p.id) + '" placeholder="箱数"> 箱'
         + '<button class="btn solid sm" data-act="additem" data-pid="' + esc(p.id) + '">加入</button>'
@@ -8429,48 +8495,58 @@ function renderP4() {
       };
       const its0 = (p0.items || []).filter(it => num(it.ctns) > 0);
       const perCtn = its0.reduce((s, it) => s + num(it.ctns), 0);
-      /* 卡标题：单品托只显示品名（箱数在徽章里），混托显示「品A N箱 ＋ 品B N箱」 */
-      const cardTitle = its0.length === 1
-        ? (() => { const r = S.p2.find(x => x.key === its0[0].key); return r ? pname(r) : its0[0].key; })()
-        : (its0.map(it => { const r = S.p2.find(x => x.key === it.key); return (r ? pname(r) : it.key) + ' ' + num(it.ctns) + '箱'; }).join(' ＋ ') || '（空托）');
+      /* 卡标题：单品托「品名 / 中文品名」分两行显示；混托列「品A N箱 ＋ 品B N箱」 */
+      const singleNm = its0.length === 1
+        ? (() => { const r = S.p2.find(x => x.key === its0[0].key); return r ? palNames(r) : { en: its0[0].key, cn: '' }; })()
+        : null;
+      const mixedTitle = its0.map(it => { const r = S.p2.find(x => x.key === it.key); return (r ? palPName(r) : it.key) + ' ' + num(it.ctns) + '箱'; }).join(' ＋ ') || '（空托）';
       const r2 = n => Math.round(n * 100) / 100;
       const r3 = n => Math.round(n * 1000) / 1000;
       const gShared = p0.ct === '*';
       const gMixed = its0.length >= 2;
       const gCol = palCtColor(p0.ct);
+      const noFrom = p4No.get(ctPals[gi].id) || (gi + 1);
+      const noTo = p4No.get(ctPals[gi + run - 1].id) || (gi + run);
       h += '<div class="' + (gShared ? 'palShared' : (gMixed ? 'palMixed' : '')) + '" style="border:1px solid #c9d9e8;border-radius:8px;background:#fff;padding:10px 12px;'
         + (!gShared && !gMixed && p0.ct ? 'border-left:4px solid ' + gCol + ';' : '')
         + '">'
-        + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
-        + '<b style="color:#183247;font-size:13px">' + esc(cardTitle) + '</b>'
-        /* 托号徽章：编号口径与单托卡「第 N 托」一致（可见托列表下标+1），展开逐托微调后能对上（2026-11-19） */
-        + '<span style="background:#d9e8f5;color:#1d4e79;border-radius:10px;padding:2px 12px;font-size:12.5px;font-weight:800">'
-        + (run > 1 ? '第 ' + (p4No.get(ctPals[gi].id) || (gi + 1)) + ' ~ ' + (p4No.get(ctPals[gi + run - 1].id) || (gi + run)) + ' 托'
-                   : '第 ' + (p4No.get(ctPals[gi].id) || (gi + 1)) + ' 托') + '</span>'
-        + (gShared ? '<span style="background:#e8a13d;color:#fff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:700">🔗 跨合同共享</span>' : '')
-        + (gMixed ? '<span class="palBadgeMixed">🔀 混托</span>' : '')
-        + (!gShared && p0.ct && st.ctSel.length > 1 ? '<span style="background:' + gCol + ';color:#fff;border-radius:10px;padding:1px 10px;font-size:11px;font-weight:700">' + esc(p0.ct) + '</span>' : '')
-        + '<span style="background:#123a5f;color:#fff;border-radius:10px;padding:2px 12px;font-size:13px;font-weight:800">' + run + ' 托 × ' + perCtn + ' 箱/托</span>'
-        + '<span style="flex:1"></span>'
-        + '<button class="btn sm" data-act="palview" data-pid="' + esc(p0.id) + '" title="只展开这一组，逐托修改">逐托微调</button>'
-        + ((its0.length >= 2) ? '<button class="btn sm" data-act="splitmix" data-pid="' + gi + '" data-key="' + run + '" title="把这一组的混托都按品项拆成多个单品托">🔀 拆分混托</button>' : '')
-        + '<button class="btn sm" data-act="delgroup" data-pid="' + gi + '" data-key="' + run + '" title="删除这 ' + run + ' 个同款托">🗑️ 删整组</button>'
+        /* 第一行：品名（左：品名 / 中文品名 分两行）＋ 操作按钮（右） */
+        + '<div style="display:flex;align-items:flex-start;gap:10px">'
+        +   '<div style="flex:1;min-width:0">'
+        +     '<div style="color:#183247;font-size:13.5px;font-weight:700;line-height:1.4;word-break:break-word">' + esc(singleNm ? singleNm.en : mixedTitle) + '</div>'
+        +     (singleNm && singleNm.cn ? '<div style="color:#57728a;font-size:12px;line-height:1.4;margin-top:1px">' + esc(singleNm.cn) + '</div>' : '')
+        +   '</div>'
+        +   '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'
+        +     '<button class="btn sm" data-act="palview" data-pid="' + esc(p0.id) + '" title="只展开这一组，逐托修改">逐托微调</button>'
+        +     ((its0.length >= 2) ? '<button class="btn sm" data-act="splitmix" data-pid="' + gi + '" data-key="' + run + '" title="把这一组的混托都按品项拆成多个单品托">🔀 拆分混托</button>' : '')
+        +     '<button class="btn sm" data-act="delgroup" data-pid="' + gi + '" data-key="' + run + '" title="删除这 ' + run + ' 个同款托">🗑️ 删整组</button>'
+        +   '</div>'
         + '</div>'
-        + '<div style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#57728a">'
-        + '<label>底尺寸cm <input class="t" style="width:88px" data-chg="gsize" data-pid="' + gi + '" data-key="' + run + '" value="' + esc(p0.size || (st.baseSize || '110*110')) + '"></label>'
-        + '<label>总高cm <input class="t" style="width:60px" data-chg="gh" data-pid="' + gi + '" data-key="' + run + '" value="' + esc((has(p0.h) && num(p0.h) > num(st.baseH || 0)) ? p0.h : pc.h) + '"></label>'
-        + (pc.h > 0 ? '<span style="font-size:11px;color:#7b8ea3">＝托盘' + (Math.round(num(st.baseH) * 10) / 10) + '＋堆高' + (Math.round((pc.h - num(st.baseH)) * 10) / 10) + '</span>' : '')
-        + '<label>皮重kg <input class="t" style="width:60px" data-chg="gtare" data-pid="' + gi + '" data-key="' + run + '" value="' + esc(has(p0.tare) && num(p0.tare) > 0 ? p0.tare : (num(st.tare) > 0 ? st.tare : '15')) + '"></label>'
-        + '<span style="font-size:11px;color:#7b8ea3">改一次，这 ' + run + ' 个托同时生效</span>'
+        /* 第二行：托号徽章 ＋ 数量文字 ＋ 标签（只保留托号这一个有色徽章） */
+        + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">'
+        +   '<span style="background:#d9e8f5;color:#1d4e79;border-radius:10px;padding:2px 12px;font-size:12.5px;font-weight:800">'
+        +     (run > 1 ? '第 ' + noFrom + ' ~ ' + noTo + ' 托' : '第 ' + noFrom + ' 托') + '</span>'
+        +   '<span style="font-size:12.5px;color:#57728a"><b style="color:#183247">' + run + '</b> 托 × <b style="color:#183247">' + perCtn + '</b> 箱/托</span>'
+        +   (gShared ? '<span style="background:#e8a13d;color:#fff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:700">🔗 跨合同共享</span>' : '')
+        +   (gMixed ? '<span class="palBadgeMixed">🔀 混托</span>' : '')
+        +   (!gShared && p0.ct && st.ctSel.length > 1 ? '<span style="background:' + gCol + ';color:#fff;border-radius:10px;padding:1px 10px;font-size:11px;font-weight:700">' + esc(p0.ct) + '</span>' : '')
         + '</div>'
-        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
-        + '<div style="flex:1;min-width:210px;background:#f4f9fd;border-radius:6px;padding:6px 10px">'
+        /* 第三行：可改参数 */
+        + '<div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px dashed #e3edf5;font-size:12px;color:#57728a">'
+        +   '<label>底尺寸cm <input class="t" style="width:88px" data-chg="gsize" data-pid="' + gi + '" data-key="' + run + '" value="' + esc(p0.size || (st.baseSize || '110*110')) + '"></label>'
+        +   '<label>总高cm <input class="t" style="width:60px" data-chg="gh" data-pid="' + gi + '" data-key="' + run + '" value="' + esc((has(p0.h) && num(p0.h) > num(st.baseH || 0)) ? p0.h : pc.h) + '"></label>'
+        +   (pc.h > 0 ? '<span style="font-size:11px;color:#7b8ea3">＝托盘' + (Math.round(num(st.baseH) * 10) / 10) + '＋堆高' + (Math.round((pc.h - num(st.baseH)) * 10) / 10) + '＝' + (Math.round(pc.h * 10) / 10) + 'cm</span>' : '')
+        +   '<label>皮重kg <input class="t" style="width:60px" data-chg="gtare" data-pid="' + gi + '" data-key="' + run + '" value="' + esc(has(p0.tare) && num(p0.tare) > 0 ? p0.tare : (num(st.tare) > 0 ? st.tare : '15')) + '"></label>'
+        +   '<span style="font-size:11px;color:#8b9bad;margin-left:auto">改一次，这 ' + run + ' 个托同时生效</span>'
+        + '</div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+        + '<div style="flex:1;min-width:210px;background:#f6fafd;border:1px solid #e8f1f8;border-radius:6px;padding:6px 10px">'
         +   '<span style="font-size:11px;color:#7b8ea3">每托</span>'
         +   '<div style="font-size:12.5px;color:#33475b;margin-top:2px">G.W. <span class="palVal">' + (gwVals.length === run ? rangeTxt(gwVals, 'G.W.') : '—') + '</span><span class="palUnit"> kg</span> · N.W. <span class="palVal">' + (nwVals.length === run ? rangeTxt(nwVals, 'N.W.') : '—') + '</span><span class="palUnit"> kg</span> · 立方 <span class="palVal">' + r3(pc.vol) + '</span><span class="palUnit"> CBM</span></div>'
         +   (gwMiss.length ? '<div style="font-size:11.5px;color:#c1251a;margin-top:2px">⚠️ ' + esc(gwMiss.join('；')) + '</div>' : '')
         +   (pc.stackable ? '' : '<div style="font-size:11.5px;color:#c1251a;margin-top:2px">⚠️ 箱规缺高度，请手填堆高</div>')
         + '</div>'
-        + '<div style="flex:1.3;min-width:250px;background:#f4f9fd;border-radius:6px;padding:6px 10px">'
+        + '<div style="flex:1.3;min-width:250px;background:#f6fafd;border:1px solid #e8f1f8;border-radius:6px;padding:6px 10px">'
         +   '<span style="font-size:11px;color:#7b8ea3">本组合计</span>'
         +   '<div style="font-size:12.5px;color:#33475b;margin-top:2px"><span class="palValB">' + run + '</span><span class="palUnit"> 托</span> / <span class="palValB">' + (pc.ctns * run) + '</span><span class="palUnit"> 箱</span> · 总毛重 <span class="palValB">' + (gKnown ? r2(sumK) : '—') + '</span><span class="palUnit"> kg</span> · 总立方 <span class="palValB">' + r3(sumVol) + '</span><span class="palUnit"> CBM</span></div>'
         + '</div>'
@@ -8502,7 +8578,8 @@ window.palClearAll = function () {
   /* 2026-11-13 多选/共享托口径：只清所选合同的纯合同托；
      跨合同共享托（ct='*'）里可能装着其他合同的货，一律不在这里删，防误伤 */
   const sel = palCurCts();
-  const list = st.pallets.filter(p => sel.indexOf(p.ct) >= 0);
+  const selKeys = sel.map(p6CtKey);
+  const list = st.pallets.filter(p => selKeys.indexOf(p6CtKey(p.ct)) >= 0);
   if (!list.length) { toast('所选合同没有可清空的托（跨合同共享托不受影响）'); return; }
   if (!confirm('确定清空所选合同（' + sel.join('、') + '）的 ' + list.length + ' 个托？\n跨合同共享托不受影响；品项数据不受影响。')) return;
   st.pallets = st.pallets.filter(x => list.indexOf(x) < 0);
@@ -8924,6 +9001,12 @@ window.palExport = async function () {
   $('#palAdd').onclick = window.palAddPallet;
   $('#palClear').onclick = window.palClearAll;
   $('#palExport').onclick = window.palExport;
+  const expCnBox = $('#palExpCn');
+  if (expCnBox) expCnBox.addEventListener('change', () => {
+    palState().expCn = !!expCnBox.checked;
+    persist();
+    toast(expCnBox.checked ? '导出托盘装箱单将附中文品名（配件/品名）' : '导出托盘装箱单只显示英文品名', 'ok');
+  });
   const body = $('#palBody');
   body.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
@@ -10590,7 +10673,7 @@ const P6_PAL = ['#2f7ed8', '#0f7a45', '#c98a12', '#8e5bb5', '#c1251a', '#0f766e'
   '#1d6fa5', '#a8410c', '#6b8e23', '#7b3fa0', '#b01e3c', '#0e7490', '#8a6d1f', '#3730a3', '#be185d', '#15803d'];
 /* seq = 用户定义的顺序（只存定义过的项，没定义的由 p6OrderGroups 按体积降序补在后面）
    pin = 显式点过「📌 固定先装」的项，只用于高亮与计数 */
-const P6 = { cts: null, cont: '40HQ', mode: 'mix', stackPal: true, seq: [], pin: [], result: null,
+const P6 = { cts: null, cont: '40HQ', mode: 'mix', stackPal: true, palStack: false, seq: [], pin: [], result: null,
   /* 选中态：{ t:'box', no:柜号, box:箱子对象 } 或 { t:'lg', no:柜号, tint:品项key }；null 表示没选 */
   sel: null };
 const P6_CAM = { a: -0.98, e: 0.46 };      /* 3D 视角：方位角 / 俯仰角（可拖动改） */
@@ -10609,10 +10692,22 @@ function p6RowName(r) {
   return en || pn || String(r.item_no || '').trim() || String(r.key || '').trim() || p6Name(r);
 }
 function p6CtName(v) { return String(v == null ? '' : v).trim() || '（未指定合同号）'; }
+/* 合同名用于“是否同一个合同”比较时的归一化键：去零宽字符、全角/不间断空格折叠成普通空格再 trim。
+   第四部分建的托、第二部分的行、第六部分勾选的 chip 都走这一个键，避免肉眼一样的合同名因
+   隐藏字符/多余空白对不上（表现就是“第四部分明明分好托，第六部分说没有分好的托”）。 */
+function p6CtKey(v) {
+  return String(v == null ? '' : v).replace(/[\u200b-\u200d\ufeff\u00a0\u3000]/g, ' ').replace(/\s+/g, ' ').trim() || '（未指定合同号）';
+}
 function p6EnsureCts() {
   const names = contractGroups().map(g => g.name);
   if (!Array.isArray(P6.cts)) { P6.cts = []; return P6.cts; }   /* 默认全不选，由用户自己勾合同 */
-  P6.cts = P6.cts.filter(n => names.indexOf(n) >= 0);
+  /* 按归一化键对齐到当前真实合同名（兼容旧状态里带空白/不可见字符的合同名） */
+  const keyToName = new Map(names.map(n => [p6CtKey(n), n]));
+  const seen = new Set();
+  P6.cts = P6.cts.map(n => keyToName.get(p6CtKey(n))).filter(n => {
+    if (!n || seen.has(n)) return false;
+    seen.add(n); return true;
+  });
   return P6.cts;
 }
 
@@ -10620,7 +10715,7 @@ function p6EnsureCts() {
 /* 按当前勾选的合同，把「散箱」「托盘」整理成可排样的 group：
    group = 同一品项的散箱（count 箱）或单独一托（count=1）。顺序在 group 级别调。 */
 function p6Groups() {
-  const set = new Set(P6.cts || []);
+  const set = new Set((P6.cts || []).map(p6CtKey));
   const mode = P6.mode || 'mix';
   const groups = [], miss = [];
   try { palMigrateCt(); } catch (e) {}
@@ -10629,9 +10724,11 @@ function p6Groups() {
 
   /* 先把「勾选合同范围」的箱数盘一遍：总箱数 / 已打托 / 还没打托的明细。
      全托盘模式靠它判断托盘数据是否已经分好；另外两种模式用它做口径说明。 */
-  const scope = { rows: 0, ctns: 0, palled: 0, todo: [], pallets: 0 };
+  const scope = { rows: 0, ctns: 0, palled: 0, todo: [], pallets: 0,
+    /* 诊断：第四部分实际有托但整托算不进去时，用于说明到底卡在哪一步（不再一律说“没有分好的托盘”） */
+    diag: { total: (st.pallets || []).length, otherCt: 0, otherNames: [], noCtn: 0, noSize: 0 } };
   S.p2.forEach(r => {
-    if (!set.has(p6CtName(r.contract))) return;
+    if (!set.has(p6CtKey(r.contract))) return;
     const c = calc2(r, 1);
     if (!(c.ctns > 0)) return;
     const used = Math.min(c.ctns, (alloc[r.key] || []).reduce((s, a) => s + num(a.ctns), 0));
@@ -10645,16 +10742,23 @@ function p6Groups() {
     const items = (p.items || []).filter(it => num(it.ctns) > 0);
     let ok;
     if (p.ct === '*') {
-      ok = items.some(it => { const r = S.p2.find(x => x.key === it.key); return r && set.has(p6CtName(r.contract)); });
+      /* 跨合同共享托：按托内品项归属判断；品项在第二部分找不到（key 变化过）时退回建托时记录的来源合同 cts */
+      ok = items.some(it => { const r = S.p2.find(x => x.key === it.key); return r && set.has(p6CtKey(r.contract)); }) ||
+           (p.cts || []).some(c => set.has(p6CtKey(c)));
     } else {
-      ok = set.has(p6CtName(p.ct));
+      ok = set.has(p6CtKey(p.ct));
     }
-    if (!ok) return;
+    if (!ok) {
+      scope.diag.otherCt++;
+      const nm = p.ct === '*' ? '跨合同共享托' : p6CtKey(p.ct);
+      if (scope.diag.otherNames.indexOf(nm) < 0) scope.diag.otherNames.push(nm);
+      return;
+    }
     const no = noMap.get(p.id) || (pi + 1);
     const pc = palPalletCalc(p);
-    if (!(pc.ctns > 0)) return;
+    if (!(pc.ctns > 0)) { scope.diag.noCtn++; return; }
     const d = String(pc.size || '').split(/[xX*×]/).map(num).filter(v => v > 0);
-    if (d.length < 2) { miss.push('托盘 #' + no + ' 没填底尺寸，这一托无法排样（' + pc.ctns + ' 箱未计入）'); return; }
+    if (d.length < 2) { scope.diag.noSize++; miss.push('托盘 #' + no + ' 没填底尺寸，这一托无法排样（' + pc.ctns + ' 箱未计入）'); return; }
     const H = pc.h > 0 ? pc.h : 180;
     /* 重量：优先用第四部分算好的精确毛重（要整箱/尾箱/组合2 都填了重量才算得准）；
        缺净重等导致它为空时，退回「单箱毛重均值 × 箱数」估，装柜看载重够用。 */
@@ -10688,7 +10792,7 @@ function p6Groups() {
   /* ② 散箱：第二部分该品项总箱数 − 已打托箱数，每箱一个独立刚体 */
   /* ② 散箱：全散箱模式取第二部分全部箱数；混合模式扣掉已打托的箱 */
   if (mode !== 'pallet') S.p2.forEach(r => {
-    if (!set.has(p6CtName(r.contract))) return;
+    if (!set.has(p6CtKey(r.contract))) return;
     const c = calc2(r, 1);
     if (!(c.ctns > 0)) return;
     const used = (alloc[r.key] || []).reduce((s, a) => s + num(a.ctns), 0);
@@ -10721,10 +10825,22 @@ function p6Groups() {
   /* 全托盘：托盘必须已经分好才算得出来 —— 一托都还没有、或者还有箱没打托，都直接拦下 */
   if (mode === 'pallet') {
     if (!scope.pallets) {
+      /* 第四部分确实有托却一托都算不进来时，把真实原因说清楚（此前一律显示“还没有分好的托盘”，误导排查） */
+      const dg = scope.diag;
+      let why = '';
+      if (dg.total) {
+        const ps = [];
+        if (dg.otherCt) ps.push(dg.otherCt + ' 托归属其它合同' + (dg.otherNames.length ? '（' + dg.otherNames.join('、') + '）' : ''));
+        if (dg.noCtn) ps.push(dg.noCtn + ' 托里的品项在第二部分找不到或箱数为 0');
+        if (dg.noSize) ps.push(dg.noSize + ' 托没填底尺寸');
+        why = ' 第四部分现有 ' + dg.total + ' 托' + (ps.length ? '，其中 ' + ps.join('；') + '。' : '。');
+      }
       return { groups: [], miss: miss, mode, stat: scope, block: {
-        title: '全托盘：勾选的合同下还没有分好的托盘',
-        msg: '全托盘只认第四部分已经打好的托。请先到「第四部分 · 打托与托盘装箱单」把货打成托，再回来计算。',
-        todo: scope.todo
+        title: dg.total ? '全托盘：第四部分现有 ' + fmt0(dg.total) + ' 托，但没有一托能计入当前勾选的合同' : '全托盘：勾选的合同下还没有分好的托盘',
+        msg: (dg.total
+          ? '全托盘只认第四部分已经打好的托，但这些托没能算进当前勾选的合同。'
+          : '全托盘只认第四部分已经打好的托。请先到「第四部分 · 打托与托盘装箱单」把货打成托，再回来计算。') + why,
+        todo: scope.todo, miss: miss
       } };
     }
     if (scope.todo.length) {
@@ -10733,7 +10849,7 @@ function p6Groups() {
         title: '全托盘：还有 ' + fmt0(rest) + ' 箱没有打托',
         msg: '全托盘要求勾选合同下的箱子全部打成托才能计算。请先把下面这些箱打完托；' +
              '只想装已分好的托、剩下的走散箱，请切到「散箱+托盘」。',
-        todo: scope.todo
+        todo: scope.todo, miss: miss
       } };
     }
   }
@@ -10760,11 +10876,14 @@ function p6Unit(gr) {
            ctns: gr.ctnsEach, color: gr.color, sub: gr.sub, tint: gr.tint || gr.key,
            pn: gr.pn || '', pitems: gr.pitems || null };
 }
-function p6PackAll(order, cont, stackPalOption) {
+function p6PackAll(order, cont, stackPalOption, palStackOption) {
   const cabs = [], unplaced = [];
   const W = cont.W, H = cont.H, L = cont.L, GAP = 0.01;
   const stackPal = typeof stackPalOption === 'boolean' ? stackPalOption
     : !(typeof P6 === 'object' && P6 && P6.stackPal === false);
+  /* 托盘叠托默认关闭；开启后只许叠在托盘顶面，柜内高度限制见 findSpot 的 s.z+h 判断 */
+  const palStack = typeof palStackOption === 'boolean' ? palStackOption
+    : !!(typeof P6 === 'object' && P6 && P6.palStack === true);
   let cab = null;
   const openCab = () => { cab = p6NewCab(cont, cabs.length + 1); cabs.push(cab); return cab; };
   const ok = u => cab.vol + u.vol <= cont.capCbm + 1e-6 &&
@@ -10803,12 +10922,16 @@ function p6PackAll(order, cont, stackPalOption) {
       for (let i = 0; i < row.segs.length; i++) {
         const s = row.segs[i];
         if (s.w + GAP < w) continue;                   /* 这段太窄，塞不进 */
-        if (isPal && s.z > GAP) continue;              /* 托盘只落地，不叠在散箱上 */
+        /* 托盘默认只落地；勾选叠托后允许落在另一托盘顶面（s.onPal），仍受 s.z+h<=柜高限制 */
+        if (isPal && s.z > GAP && (!palStack || !s.onPal)) continue;
         if (!isPal && s.onPal && !stackPal) continue;  /* 关了「托盘上放纸箱」，托盘顶上就不许叠 */
         if (s.z + h > H + GAP) continue;               /* 顶上放不下了 */
-        if (!best) { best = { row: row, i: i, y: s.y, z: s.z }; continue; }
-        if (s.z < best.z - 0.001 || (Math.abs(s.z - best.z) < 0.001 && row.x0 > best.row.x0))
-          best = { row: row, i: i, y: s.y, z: s.z };
+        /* 勾选叠托时优先往托盘顶面叠（省柜长），否则维持「先填最低空位」 */
+        const rank = (palStack && isPal && s.onPal) ? 1 : 0;
+        if (!best) { best = { row: row, i: i, y: s.y, z: s.z, rank: rank }; continue; }
+        const better = rank > best.rank || (rank === best.rank &&
+          (s.z < best.z - 0.001 || (Math.abs(s.z - best.z) < 0.001 && row.x0 > best.row.x0)));
+        if (better) best = { row: row, i: i, y: s.y, z: s.z, rank: rank };
       }
     }
     return best;
@@ -11003,7 +11126,7 @@ function p6Calc() {
   });
 
   const t0 = Date.now();
-  const packed = p6PackAll(order, cont);
+  const packed = p6PackAll(order, cont, undefined, P6.palStack === true);
   const cabs = packed.cabs, unplaced = packed.unplaced;
   let cartonCtns = 0, palletNum = 0, palletCtns = 0, totalVol = 0, totalW = 0, unknownW = 0;
   cabs.forEach(c => {
@@ -11011,7 +11134,7 @@ function p6Calc() {
     c.placed.forEach(b => { if (b.kind === 'pallet') palletCtns += b.ctns; else cartonCtns += b.ctns; });
   });
   P6.result = { cabs: cabs, unplaced: unplaced, cont: cont, miss: g.miss, groups: g.groups,
-    stat: g.stat, mode: g.mode,
+    stat: g.stat, mode: g.mode, palStack: P6.palStack === true,
     cartonCtns: cartonCtns, palletNum: palletNum, palletCtns: palletCtns,
     totalVol: totalVol, totalW: totalW, unknownW: unknownW, ms: Date.now() - t0, at: Date.now() };
   p6Render();
@@ -11130,9 +11253,9 @@ function p6DrawCab(cv, quick) {
   ];
   const list = cab.placed.map(b => ({ b: b, d: P(b.x + b.l / 2, b.y + b.w / 2, b.z + b.h / 2).D }))
     .sort((A, B) => B.d - A.d);
-  /* 拖动时降采样保证跟手，松手后再全量重绘 */
-  const cap = quick ? 900 : 4000;
-  const shown = list.length > cap ? list.filter((o, i) => i % Math.ceil(list.length / cap) === 0) : list;
+  /* 一律画全部箱件：旧版拖动时只画 900 件会露出空洞，看起来像穿模。
+     quick 只省略描边等细节来提速，不再抽掉任何货件。 */
+  const shown = list;
   /* 选中态：点图例 → 同色整片高亮、其余变暗；点单箱 → 只高亮这一箱 */
   const sel = (state.sel && state.sel.no === cab.no) ? state.sel : null;
   const isOn = b => sel ? (sel.t === 'lg' ? (b.tint || b.color) === sel.tint : b === sel.box) : false;
@@ -11162,9 +11285,9 @@ function p6DrawCab(cv, quick) {
         g.fill();
         g.strokeStyle = fi === 0 ? '#fff0c2' : '#5a3c00';
         g.lineWidth = 1.6;
+        g.stroke();
       }
-      else { g.strokeStyle = fi === 0 ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.26)'; g.lineWidth = 0.7; }
-      g.stroke();
+      else if (!quick) { g.strokeStyle = fi === 0 ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.26)'; g.lineWidth = 0.7; g.stroke(); }
     }
     g.globalAlpha = 1;
     /* 投影轮廓（8 点凸包）留着做点击命中：凸体投影就是凸包，点在内即点在这一箱上 */
@@ -11238,11 +11361,15 @@ function p6MountCvs(root, state, drawAll, syncSel) {
   const sync = syncSel || p6SyncSel;
   cvs.length = 0;
   if (!body) return;
+  /* 每个柜子独立相机：旋转一个不影响其他柜子；按柜号缓存，重新渲染后视角保留 */
+  const camMap = st._camsByNo || (st._camsByNo = {});
+  const defaultCam = (st === P6 ? P6_CAM : (st.cam || P6_CAM));
   Array.from(body.querySelectorAll('canvas.p6cv')).forEach(cv => {
     const no = num(cv.dataset.no);
     const cab = (st.result && st.result.cabs || []).find(c => c.no === no);
     if (!cab) return;
-    cv._p6 = { cab: cab, cont: st.result.cont, state: st, cam: st.cam || P6_CAM };
+    if (!camMap[no]) camMap[no] = { a: defaultCam.a, e: defaultCam.e };
+    cv._p6 = { cab: cab, cont: st.result.cont, state: st, cam: camMap[no] };
     cvs.push(cv);
     /* 拖动旋转 + 点击看明细（位移小于 4px 才算点击，避免转视角时误弹） */
     let drag = null, moved = false, downX = 0, downY = 0;
@@ -11273,7 +11400,7 @@ function p6MountCvs(root, state, drawAll, syncSel) {
       cam.a += (e.clientX - drag.x) * 0.010;
       cam.e = Math.max(0.10, Math.min(1.40, cam.e + (e.clientY - drag.y) * 0.006));
       drag = { x: e.clientX, y: e.clientY };
-      draw(true, cvs, st);
+      draw(true, [cv], st);   /* 只重绘正在拖的柜子，别的柜子保持原样 */
     });
     cv.addEventListener('pointerup', e => {
       if (!drag) return;
@@ -11480,7 +11607,7 @@ function p6SyncSel(root, state) {
 function p6Render() {
   const ctBox = $('#p6Ct'), cSel = $('#p6Cont'), ordList = $('#p6OrderList');
   const met = $('#p6Metrics'), body = $('#p6Body'), hint = $('#p6OrderHint');
-  const modeBox = $('#p6Mode'), optBox = $('#p6Opt');
+  const modeBox = $('#p6Mode'), optBox = $('#p6Opt'), psBox = $('#p6PalStackOpt');
   if (!ctBox || !body) return;
   p6EnsureCts();
 
@@ -11502,6 +11629,17 @@ function p6Render() {
         'title="允许：散箱会叠在托盘上方，把托盘顶上剩下的高度用掉；不允许：托盘上方一律留空">' +
         (on ? '✅ 允许' : '⛔ 不允许') + '</span>'
       : '<span class="p6chip dis" title="只有「散箱+托盘」模式才有这个选项（全散箱没有托、全托盘没有散箱）">🔒 仅散箱+托盘可选</span>';
+  }
+
+  /* 托盘叠托：全托盘 / 散箱+托盘可用；只在托盘顶面、不超柜内高度时才叠放，默认关闭 */
+  if (psBox) {
+    const usable = P6.mode !== 'carton';
+    const on = P6.palStack === true;
+    psBox.innerHTML = usable
+      ? '<span class="p6chip' + (on ? ' on' : '') + '" data-opt="palStack" ' +
+        'title="勾选后：托盘可叠放到另一托盘顶面，但每一层都不能超过柜内高度；不勾选：所有托盘只落地">' +
+        (on ? '☑ 允许（限高内）' : '☐ 不叠（全落地）') + '</span>'
+      : '<span class="p6chip dis" title="全散箱模式没有托盘">🔒 无托盘</span>';
   }
 
   /* 合同勾选 */
@@ -11581,6 +11719,7 @@ function p6Render() {
       '<b>散箱+托盘</b>= 已打托的整托装、剩下没打托的按散箱装。<br>' +
       '规则：按顺序一件一件往柜里放，放满该柜型的<b>可用 CBM</b>（或超载重）就开下一个柜；每箱都排到具体的 X/Y/Z 位置，结果用 <b>3D 图</b>展示，可拖动旋转。<br>' +
       '纸箱朝向<b>一律正面朝上</b>（高度方向朝上，仅底面可做 90° 旋转以提高码放密度，不会侧放或倒置）。<br>' +
+      '「托盘叠托」默认关闭；在工具栏勾选后，托盘可叠到另一托盘顶面，但不得超出柜内高度。<br>' +
       '数据来源：第二部分（箱规/箱数/重量）+ 第四部分（已打好的托），全程只读。</div>';
     P6_CAMS.length = 0; P6.sel = null;
     return;
@@ -11636,12 +11775,14 @@ function p6NoteHtml(r) {
   }
   if (m === 'pallet') {
     return '<div class="p6note">本次口径：<b>全托盘</b> —— 只排第四部分已分好的 ' + pal +
-      '；勾选合同下的箱子已全部打成托（无散箱）。</div>';
+      '；勾选合同下的箱子已全部打成托（无散箱）。托盘叠托：<b>' +
+      (r.palStack ? '已勾选，只在托盘顶面且不超柜高时叠放' : '未勾选，全部托盘落地') + '</b>。</div>';
   }
   const loose = st ? Math.max(0, st.ctns - st.palled) : r.cartonCtns;
   return '<div class="p6note">本次口径：<b>散箱+托盘</b> —— 第四部分已分好的 ' + pal + ' 整托装，' +
     '勾选合同里剩下没打托的 <b>' + fmt0(loose) + '</b> 箱按散箱装' +
-    (r.cartonCtns < loose ? '（有 ' + fmt0(loose - r.cartonCtns) + ' 箱没装进柜）' : '') + '。</div>';
+    (r.cartonCtns < loose ? '（有 ' + fmt0(loose - r.cartonCtns) + ' 箱没装进柜）' : '') +
+    '。托盘叠托：<b>' + (r.palStack ? '已勾选（限高内）' : '未勾选，全落地') + '</b>。</div>';
 }
 function p6BlockHtml(b, stat) {
   const todo = b.todo || [];
@@ -11654,6 +11795,19 @@ function p6BlockHtml(b, stat) {
         ? '，未打托 <b class="bad">' + fmt0(stat.ctns - stat.palled) + '</b> 箱'
         : '（已全部打托）') +
       '；当前能参与计算的托盘 <b>' + fmt0(stat.pallets) + '</b> 托。</div>';
+    /* 第四部分有托却没算进来时，把实际卡住的原因写明，方便直接定位 */
+    const dg = stat.diag;
+    if (dg && dg.total && stat.pallets < dg.total) {
+      const ps = [];
+      if (dg.otherCt) ps.push(dg.otherCt + ' 托归属其它合同' + (dg.otherNames.length ? '（' + esc(dg.otherNames.join('、')) + '）' : ''));
+      if (dg.noCtn) ps.push(dg.noCtn + ' 托的品项在第二部分找不到对应行或箱数为 0');
+      if (dg.noSize) ps.push(dg.noSize + ' 托没填底尺寸');
+      if (ps.length) {
+        h += '<div class="ln muted">第四部分现有 <b>' + fmt0(dg.total) + '</b> 托，未计入：' + ps.join('；') +
+          '。若“归属其它合同”，请核对第四部分打托时选中的合同号与当前勾选的 <b>' +
+          esc((P6.cts || []).join('、') || '（未选）') + '</b> 是否一致。</div>';
+      }
+    }
   }
   if (todo.length) {
     h += '<ul>' + todo.slice(0, 12).map(t =>
@@ -12013,7 +12167,14 @@ function q6Close() { switchTab('p6'); }
     if (lg) { const box = lg.closest('.p6cab'), no = box ? num(box.dataset.no) : 0, tint = lg.dataset.lg; const same = Q6.sel && Q6.sel.t === 'lg' && Q6.sel.no === no && Q6.sel.tint === tint; Q6.sel = same ? null : { t: 'lg', no: no, tint: tint }; q6DrawAll(false); q6SyncSel(); return; }
     const gs = e.target.closest('[data-lgset]');
     if (gs) { const box = gs.closest('.p6cab'), no = box ? num(box.dataset.no) : 0; Q6.sel = { t: 'lg', no: no, tint: gs.dataset.lgset }; q6DrawAll(false); q6SyncSel(); const loc = box && box.querySelector('.p6loc'); if (loc && !loc.hidden) { try { loc.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {} } return; }
-    if (e.target.closest('[data-rst]')) { Q6.cam.a = -0.98; Q6.cam.e = 0.46; q6DrawAll(false); }
+    if (e.target.closest('[data-rst]')) {
+      /* 快速试算同样按柜独立复位 */
+      const box = e.target.closest('.p6cab');
+      const cv = box && box.querySelector('canvas.p6cv');
+      if (cv && cv._p6) { cv._p6.cam.a = -0.98; cv._p6.cam.e = 0.46; }
+      else { Q6.cam.a = -0.98; Q6.cam.e = 0.46; }
+      q6DrawAll(false);
+    }
   });
   window.addEventListener('resize', () => { if (Q6._cams.length) q6DrawAll(false); });
   q6RenderControls(); q6RenderTable();
@@ -12023,19 +12184,28 @@ function q6Close() { switchTab('p6'); }
 (function p6Bind() {
   const ctBox = $('#p6Ct'), ordList = $('#p6OrderList'), calc = $('#p6Calc'), reset = $('#p6OrderReset');
   const modeBox = $('#p6Mode'), body = $('#p6Body'), optBox = $('#p6Opt');
-  if (optBox) {
-    optBox.addEventListener('click', e => {
-      const c = e.target.closest('[data-opt]');
-      if (!c) return;
-      if (P6.mode !== 'mix') { toast('「托盘上放纸箱」只在散箱+托盘模式下可选'); return; }
-      P6.stackPal = (P6.stackPal === false);      /* 点一下切换 */
-      P6.result = null;
-      P6_CAMS.length = 0;
-      p6Render();
-      toast(P6.stackPal ? '已允许散箱叠在托盘上，点「📦 计算装箱」重新算'
-                        : '已禁止散箱叠在托盘上（托盘上方留空），点「📦 计算装箱」重新算');
-    });
-  }
+  const psBox = $('#p6PalStackOpt');
+  const optClick = e => {
+    const c = e.target.closest('[data-opt]');
+    if (!c) return;
+    if (c.dataset.opt === 'palStack') {
+      if (P6.mode === 'carton') { toast('「托盘叠托」只在有托盘的模式下可选'); return; }
+      P6.palStack = !P6.palStack;
+      P6.result = null; P6_CAMS.length = 0; p6Render();
+      toast(P6.palStack ? '已允许托盘在不超柜高的前提下叠放，点「📦 计算装箱」重新算'
+                        : '已关闭托盘叠托（全部落地），点「📦 计算装箱」重新算');
+      return;
+    }
+    if (P6.mode !== 'mix') { toast('「托盘上放纸箱」只在散箱+托盘模式下可选'); return; }
+    P6.stackPal = (P6.stackPal === false);      /* 点一下切换 */
+    P6.result = null;
+    P6_CAMS.length = 0;
+    p6Render();
+    toast(P6.stackPal ? '已允许散箱叠在托盘上，点「📦 计算装箱」重新算'
+                      : '已禁止散箱叠在托盘上（托盘上方留空），点「📦 计算装箱」重新算');
+  };
+  if (optBox) optBox.addEventListener('click', optClick);
+  if (psBox) psBox.addEventListener('click', optClick);
   if (modeBox) {
     modeBox.addEventListener('click', e => {
       const c = e.target.closest('[data-mode]');
@@ -12076,7 +12246,11 @@ function q6Close() { switchTab('p6'); }
         return;
       }
       if (!e.target.closest('[data-rst]')) return;
-      P6_CAM.a = -0.98; P6_CAM.e = 0.46;
+      /* 只复位按钮所在柜子的视角，别的柜子保持当前角度 */
+      const box = e.target.closest('.p6cab');
+      const cv = box && box.querySelector('canvas.p6cv');
+      if (cv && cv._p6) { cv._p6.cam.a = -0.98; cv._p6.cam.e = 0.46; }
+      else { P6_CAM.a = -0.98; P6_CAM.e = 0.46; }
       p6DrawAll();
     });
   }
@@ -12220,10 +12394,28 @@ try { msBind('#p1MsBtn', '#p1MsList'); } catch (e) {}
 try { msBind('#p2MsBtn', '#p2MsList'); } catch (e) {}
 try { msBind('#p3MsBtn', '#p3MsList'); } catch (e) {}
 const descSel = $('#descMode');
+function syncDescProdBox() {
+  const box = $('#descProd');
+  if (!box || !descSel) return;
+  box.checked = !!S.descProd;
+  box.disabled = (descSel.value === 'en');
+  box.title = box.disabled
+    ? '当前只看英文描述，此选项不生效；切回中文或中英都要时可用'
+    : '中文品名默认只显示「配件/品名」；勾选后在前面加上「配件」归组名，即「配件 + 配件/品名」';
+}
 if (descSel) {
   descSel.onchange = () => {
     const wrap = $('#descSepWrap');
     if (wrap) wrap.hidden = (descSel.value !== 'both');
+    syncDescProdBox();
+    renderPlPreview();
+  };
+}
+const descProdBox = $('#descProd');
+if (descProdBox) {
+  descProdBox.onchange = () => {
+    S.descProd = descProdBox.checked;
+    persist();
     renderPlPreview();
   };
 }
@@ -12241,6 +12433,7 @@ if (tailLabelSel) {
 }
 let RESTORED = 0;
 try { RESTORED = restoreData(); } catch (e) { console.error('restoreData error:', e); }
+try { syncDescProdBox(); } catch (e) {}
 try { renderQueue(); } catch (e) { console.error('renderQueue error:', e); }
 try { render1(); } catch (e) { console.error('render1 error:', e); }
 try { render2(); } catch (e) { console.error('render2 error:', e); }
